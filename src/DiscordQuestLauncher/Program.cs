@@ -171,117 +171,6 @@ namespace DiscordQuestLauncher
         }
     }
 
-    // Keep native text selection, keyboard navigation and accessibility. The
-    // viewport clips only the system scrollbar; this host paints its replacement.
-    internal sealed class SmoothScrollHost : Control
-    {
-        [StructLayout(LayoutKind.Sequential)]
-        private struct ScrollInfo
-        {
-            public int Size, Mask, Min, Max, Page, Position, TrackPosition;
-        }
-        [DllImport("user32.dll")]
-        private static extern bool GetScrollInfo(IntPtr handle, int bar, ref ScrollInfo info);
-        [DllImport("user32.dll")]
-        private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
-        private readonly Control content;
-        private readonly Panel viewport;
-        private readonly System.Windows.Forms.Timer timer;
-        private Rectangle thumb;
-        private int maximum, position, page, dragOffset;
-        private bool dragging, hovering;
-
-        public SmoothScrollHost(Control content)
-        {
-            this.content = content;
-            Bounds = content.Bounds;
-            Anchor = content.Anchor;
-            BackColor = content.BackColor;
-            TabStop = false;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            viewport = new Panel { BackColor = BackColor, TabStop = false };
-            Controls.Add(viewport);
-            content.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            content.Location = Point.Empty;
-            viewport.Controls.Add(content);
-            var list = content as ListBox;
-            if (list != null) list.ScrollAlwaysVisible = true;
-            Resize += delegate { LayoutContent(); };
-            timer = new System.Windows.Forms.Timer { Interval = 40 };
-            timer.Tick += delegate { if (Visible) SyncScroll(); };
-            timer.Start();
-            LayoutContent();
-        }
-        private void LayoutContent()
-        {
-            viewport.Bounds = new Rectangle(4, 4, Math.Max(1, Width - 22), Math.Max(1, Height - 8));
-            content.Size = new Size(viewport.Width + SystemInformation.VerticalScrollBarWidth, viewport.Height);
-            SyncScroll();
-        }
-        private void SyncScroll()
-        {
-            if (!content.IsHandleCreated) return;
-            var info = new ScrollInfo { Size = Marshal.SizeOf(typeof(ScrollInfo)), Mask = 7 };
-            if (!GetScrollInfo(content.Handle, 1, ref info)) return;
-            maximum = Math.Max(0, info.Max - Math.Max(1, info.Page) + 1);
-            page = Math.Max(1, info.Page);
-            position = info.Position;
-            int trackHeight = Math.Max(1, Height - 12);
-            int thumbHeight = Math.Min(trackHeight, Math.Max(28, (int)(trackHeight * (double)page / Math.Max(page, info.Max + 1))));
-            var next = maximum == 0 ? Rectangle.Empty : new Rectangle(Width - 13,
-                6 + (int)((trackHeight - thumbHeight) * (double)position / maximum), 7, thumbHeight);
-            if (thumb != next) { thumb = next; Invalidate(); }
-        }
-        private void ScrollTo(int value)
-        {
-            value = Math.Max(0, Math.Min(maximum, value));
-            var list = content as ListBox;
-            if (list != null) list.TopIndex = value;
-            else SendMessage(content.Handle, 0x00B6, IntPtr.Zero, new IntPtr(value - position)); // EM_LINESCROLL
-            SyncScroll();
-        }
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            base.OnMouseDown(e);
-            if (e.Button != MouseButtons.Left || maximum == 0) return;
-            content.Focus();
-            if (e.Y >= thumb.Top && e.Y < thumb.Bottom)
-            {
-                dragging = true; dragOffset = e.Y - thumb.Top; Capture = true;
-            }
-            else ScrollTo(position + (e.Y < thumb.Top ? -page : page));
-            Invalidate();
-        }
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            hovering = true;
-            if (dragging) ScrollTo((int)Math.Round((e.Y - 6 - dragOffset) * (double)maximum / Math.Max(1, Height - 12 - thumb.Height)));
-            Invalidate();
-        }
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; Capture = false; Invalidate(); }
-        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture) dragging = false; }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovering = false; Invalidate(); }
-        protected override void OnMouseWheel(MouseEventArgs e)
-        {
-            base.OnMouseWheel(e);
-            int lines = SystemInformation.MouseWheelScrollLines;
-            ScrollTo(position - e.Delta / 120 * (lines < 0 ? page : lines));
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var border = SoftShape.Round(new Rectangle(0, 0, Width - 1, Height - 1), 3))
-            using (var pen = new Pen(ThemePalette.Current.Border)) e.Graphics.DrawPath(pen, border);
-            if (thumb.IsEmpty) return;
-            using (var path = SoftShape.Round(thumb, 4))
-            using (var brush = new SolidBrush(dragging ? ThemePalette.Current.Accent : hovering ? ThemePalette.Current.Muted : ThemePalette.Current.Border))
-                e.Graphics.FillPath(brush, path);
-        }
-        protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
-    }
-
     internal sealed class WarmListBox : ListBox
     {
         public WarmListBox()
@@ -293,13 +182,10 @@ namespace DiscordQuestLauncher
         }
         protected override void OnDrawItem(DrawItemEventArgs e)
         {
-            e.DrawBackground();
             if (e.Index < 0 || e.Index >= Items.Count) return;
             bool selected = (e.State & DrawItemState.Selected) != 0;
             Color bg = selected ? ThemePalette.Current.Hover : BackColor;
             Color fg = ForeColor;
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var brush = new SolidBrush(BackColor)) e.Graphics.FillRectangle(brush, e.Bounds);
             using (var brush = new SolidBrush(bg)) e.Graphics.FillRectangle(brush, e.Bounds);
             var textBounds = new Rectangle(e.Bounds.X + 9, e.Bounds.Y, e.Bounds.Width - 14, e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, textBounds, fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
@@ -526,7 +412,7 @@ namespace DiscordQuestLauncher
             IEnumerable<GameEntry> filtered = allGames;
             if (mode == "Common") filtered = filtered.Where(g => commonGames.Any(c => string.Equals(c, g.Name, StringComparison.OrdinalIgnoreCase)));
             if (mode == "Previously run") filtered = filtered.Where(g => history.Contains(g.Id));
-            if (query.Length > 0) filtered = filtered.Where(g => g.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+            filtered = GameSearch.Find(filtered, query);
             gameList.BeginUpdate();
             gameList.Items.Clear();
             foreach (var game in filtered.Take(1000)) gameList.Items.Add(game);

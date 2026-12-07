@@ -33,6 +33,13 @@ Preload the queue with exact Discord game names (then click **start queue**):
 
 The PowerShell launcher remains available for command-line use.
 
+The app's game search tolerates one typo in queries of four to seven letters,
+and up to two typos in longer queries, including swapped adjacent letters.
+Spaces and punctuation are ignored. Exact, prefix, and partial-name matches
+rank ahead of approximate matches. Searches shorter than four letters stay
+exact/partial to avoid noisy acronym matches. Common and Previously run filters
+still restrict the results. Command-line queue names remain exact names.
+
 The queue displays a compact row for each game. The active row shows a countdown and
 session progress bar, followed by **Next in queue** and waiting games. Completed
 runs stay marked while the remaining games run; the queue clears when the batch

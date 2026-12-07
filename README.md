@@ -22,6 +22,9 @@ be reordered during a run. Progress measures local session time, not Discord rew
 Some games cannot be detected by this launcher. See the
 [usage guide and limitations](docs/USAGE.md).
 
+Search tolerates small typos and swapped letters, and ignores spacing and
+punctuation. Exact and partial-name matches appear before approximate matches.
+
 ## For developers
 
 ```text
@@ -44,6 +47,8 @@ Close the launcher before rebuilding. Verify the build with:
 
 ```powershell
 powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Verify-Themes.ps1
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Verify-Search.ps1
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\Verify-Scrolling.ps1
 ```
 
 When publishing source changes, rebuild and include the updated root executable
