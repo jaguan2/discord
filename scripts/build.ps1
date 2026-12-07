@@ -5,8 +5,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$source = Join-Path $PSScriptRoot 'src\DiscordQuestLauncher\Program.cs'
-$outputDir = Join-Path $PSScriptRoot 'dist'
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$sources = @(Get-ChildItem (Join-Path $repoRoot 'src\DiscordQuestLauncher\*.cs') | ForEach-Object FullName)
+$outputDir = $repoRoot
 $output = Join-Path $outputDir 'DiscordQuestLauncher.exe'
 
 if (-not (Test-Path $compiler)) {
@@ -22,7 +23,7 @@ if (-not (Test-Path $outputDir)) {
     /reference:System.Drawing.dll `
     /reference:System.Web.Extensions.dll `
     /reference:System.Windows.Forms.dll `
-    "/out:$output" $source
+    "/out:$output" $sources
 
 if ($LASTEXITCODE -ne 0) { throw "C# compilation failed with exit code $LASTEXITCODE" }
 Write-Host "Built $output" -ForegroundColor Green

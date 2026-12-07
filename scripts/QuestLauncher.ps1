@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Completes Discord "play a game" quests by running a dummy process named
     after the game, instead of installing the real thing.
@@ -15,13 +15,13 @@
     and runs it for the quest duration.
 
 .EXAMPLE
-    .\QuestLauncher.ps1 "Marvel Rivals"
+    .\scripts\QuestLauncher.ps1 "Marvel Rivals"
 
 .EXAMPLE
-    .\QuestLauncher.ps1 "Delta Force" -Minutes 17
+    .\scripts\QuestLauncher.ps1 "Delta Force" -Minutes 17
 
 .EXAMPLE
-    .\QuestLauncher.ps1 fallout -List
+    .\scripts\QuestLauncher.ps1 fallout -List
 #>
 [CmdletBinding()]
 param(
@@ -212,7 +212,7 @@ public class QuestStub {
 # --- Main ---------------------------------------------------------------------
 
 if (-not $Game) {
-    Write-Host "Usage: .\QuestLauncher.ps1 <game name> [-Minutes 15] [-List]" -ForegroundColor Yellow
+    Write-Host "Usage: .\scripts\QuestLauncher.ps1 <game name> [-Minutes 15] [-List]" -ForegroundColor Yellow
     exit 1
 }
 

@@ -1,16 +1,16 @@
 # CLAUDE.md
 
 Runs a renamed dummy process so Discord credits "play a game" quests without
-installing the game. `QuestLauncher.ps1` is the whole tool; `README.md` explains
-the mechanism. This file is the operating procedure.
+installing the game. `scripts/QuestLauncher.ps1` is the command-line launcher; the Windows app
+lives in `src/DiscordQuestLauncher/`. `docs/USAGE.md` explains the mechanism. This file is the operating procedure.
 
 ## Running a quest
 
 The user names a game, usually with a screenshot of the quest card.
 
 ```powershell
-.\QuestLauncher.ps1 "Marvel Rivals" -DryRun        # check the pick first
-.\QuestLauncher.ps1 "Marvel Rivals" -Minutes 17    # then run it
+.\scripts\QuestLauncher.ps1 "Marvel Rivals" -DryRun        # check the pick first
+.\scripts\QuestLauncher.ps1 "Marvel Rivals" -Minutes 17    # then run it
 ```
 
 Quests need **15 minutes**; use **17** for margin. Always launch with

@@ -5,3 +5,8 @@ index.json
 stub.exe
 games/
 *.exe
+quest-logs/
+
+# Keep the distributable visible on GitHub; ignore development artifacts.
+!/DiscordQuestLauncher.exe
+/artifacts/

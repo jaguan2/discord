@@ -15,6 +15,37 @@ using System.Windows.Forms;
 
 namespace DiscordQuestLauncher
 {
+    internal sealed class ThemePalette
+    {
+        public static readonly string[] Names = { "Light", "Ash", "Dark", "Onyx" };
+        public static ThemePalette Current = ForName("Dark");
+        public string Name;
+        public Color Page, Surface, Input, Text, Muted, Border, Hover, Selection;
+        public Color Accent = Color.FromArgb(88, 101, 242);
+        public Color AccentHover = Color.FromArgb(71, 82, 196);
+        private static Color Hex(int value) { return Color.FromArgb((value >> 16) & 255, (value >> 8) & 255, value & 255); }
+        public static ThemePalette ForName(string name)
+        {
+            switch (name)
+            {
+                case "Light": return Create(name, 0xEAEBEF, 0xFFFFFF, 0xF2F3F5, 0x232428, 0x535862, 0xCDD0D7, 0xDFE1E7, 0xDCE0FF);
+                case "Ash": return Create(name, 0x232428, 0x313338, 0x1E1F22, 0xF2F3F5, 0xB5BAC1, 0x45474F, 0x404249, 0x414777);
+                case "Onyx": return Create(name, 0x070709, 0x121214, 0x09090B, 0xF2F3F5, 0xADB0BA, 0x303035, 0x26262C, 0x30365E);
+                default: return Create("Dark", 0x17171C, 0x242429, 0x1B1B20, 0xF2F3F5, 0xB5B5C0, 0x3C3C46, 0x34343D, 0x383F70);
+            }
+        }
+        private static ThemePalette Create(string name, int page, int surface, int input, int text, int muted, int border, int hover, int selection)
+        {
+            return new ThemePalette { Name = name, Page = Hex(page), Surface = Hex(surface), Input = Hex(input), Text = Hex(text), Muted = Hex(muted), Border = Hex(border), Hover = Hex(hover), Selection = Hex(selection) };
+        }
+        public static string LoadName(string path)
+        {
+            try { return ForName(File.ReadAllText(path).Trim()).Name; }
+            catch (IOException) { return "Dark"; }
+            catch (UnauthorizedAccessException) { return "Dark"; }
+        }
+    }
+
     internal static class Program
     {
         [STAThread]
@@ -27,7 +58,7 @@ namespace DiscordQuestLauncher
                 Application.Run(new StubForm(args.Length > 1 ? args[1] : "Game"));
                 return;
             }
-            Application.Run(new MainForm());
+            Application.Run(new MainForm(args.Length > 0 && args[0] == "--queue" ? args.Skip(1).ToArray() : new string[0]));
         }
     }
 
@@ -58,17 +89,36 @@ namespace DiscordQuestLauncher
         public override string ToString() { return Name + (IsLauncher ? "  [launcher]" : ""); }
     }
 
-    internal sealed class QueueItem
+    internal sealed class ThemeComboBox : ComboBox
     {
-        public GameEntry Game;
-        public ExecutableEntry Executable;
-        public override string ToString() { return Game.Name + "  ->  " + Executable.Name.Replace('/', '\\'); }
+        public ThemeComboBox() { DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = 20; }
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            var theme = ThemePalette.Current;
+            bool selected = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+            using (var brush = new SolidBrush(selected ? theme.Selection : theme.Input)) e.Graphics.FillRectangle(brush, e.Bounds);
+            string text = e.Index >= 0 ? GetItemText(Items[e.Index]) : Text;
+            TextRenderer.DrawText(e.Graphics, text, Font, Rectangle.Inflate(e.Bounds, -3, 0), theme.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
+        }
     }
 
     internal sealed class WarmButton : Button
     {
         private Color normalColor;
         private Color hoverColor;
+        public bool Primary { get; set; }
+
+        public void ApplyTheme()
+        {
+            var theme = ThemePalette.Current;
+            normalColor = Primary ? theme.Accent : theme.Hover;
+            hoverColor = Primary ? theme.AccentHover : theme.Border;
+            BackColor = normalColor;
+            ForeColor = Primary ? Color.White : theme.Text;
+            Invalidate();
+        }
 
         public WarmButton(Color normal, Color hover)
         {
@@ -87,30 +137,21 @@ namespace DiscordQuestLauncher
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            using (var path = RoundedRectangle(new Rectangle(0, 0, Width, Height), 9)) Region = new Region(path);
+            using (var path = SoftShape.Round(new Rectangle(0, 0, Width, Height), 9)) Region = new Region(path);
         }
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            Color fill = Enabled ? BackColor : Color.FromArgb(226, 217, 204);
-            using (var brush = new SolidBrush(fill)) e.Graphics.FillRectangle(brush, ClientRectangle);
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Enabled ? ForeColor : Color.FromArgb(145, 134, 122), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            Color fill = Enabled ? BackColor : ThemePalette.Current.Input;
+            using (var brush = new SolidBrush(Parent == null ? ThemePalette.Current.Surface : Parent.BackColor)) e.Graphics.FillRectangle(brush, ClientRectangle);
+            using (var shape = SoftShape.Round(new Rectangle(0, 0, Width - 1, Height - 1), 3))
+            using (var brush = new SolidBrush(fill)) e.Graphics.FillPath(brush, shape);
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Enabled ? ForeColor : ThemePalette.Current.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if (Focused && ShowFocusCues)
             {
                 var focus = Rectangle.Inflate(ClientRectangle, -4, -4);
                 ControlPaint.DrawFocusRectangle(e.Graphics, focus, ForeColor, fill);
             }
-        }
-        private static GraphicsPath RoundedRectangle(Rectangle bounds, int radius)
-        {
-            int d = radius * 2;
-            var path = new GraphicsPath();
-            path.AddArc(bounds.Left, bounds.Top, d, d, 180, 90);
-            path.AddArc(bounds.Right - d, bounds.Top, d, d, 270, 90);
-            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
-            path.AddArc(bounds.Left, bounds.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
         }
     }
 
@@ -231,11 +272,11 @@ namespace DiscordQuestLauncher
         {
             base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var border = SoftShape.Round(new Rectangle(0, 0, Width - 1, Height - 1), 10))
-            using (var pen = new Pen(Color.FromArgb(235, 228, 217))) e.Graphics.DrawPath(pen, border);
+            using (var border = SoftShape.Round(new Rectangle(0, 0, Width - 1, Height - 1), 3))
+            using (var pen = new Pen(ThemePalette.Current.Border)) e.Graphics.DrawPath(pen, border);
             if (thumb.IsEmpty) return;
             using (var path = SoftShape.Round(thumb, 4))
-            using (var brush = new SolidBrush(dragging ? Color.FromArgb(139, 113, 89) : hovering ? Color.FromArgb(173, 149, 123) : Color.FromArgb(205, 190, 170)))
+            using (var brush = new SolidBrush(dragging ? ThemePalette.Current.Accent : hovering ? ThemePalette.Current.Muted : ThemePalette.Current.Border))
                 e.Graphics.FillPath(brush, path);
         }
         protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
@@ -255,13 +296,11 @@ namespace DiscordQuestLauncher
             e.DrawBackground();
             if (e.Index < 0 || e.Index >= Items.Count) return;
             bool selected = (e.State & DrawItemState.Selected) != 0;
-            Color bg = selected ? Color.FromArgb(241, 231, 214) : BackColor;
-            Color fg = Color.FromArgb(46, 39, 33);
+            Color bg = selected ? ThemePalette.Current.Hover : BackColor;
+            Color fg = ForeColor;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using (var brush = new SolidBrush(BackColor)) e.Graphics.FillRectangle(brush, e.Bounds);
-            var row = Rectangle.Inflate(e.Bounds, -2, -2);
-            using (var path = SoftShape.Round(row, 8))
-            using (var brush = new SolidBrush(bg)) e.Graphics.FillPath(brush, path);
+            using (var brush = new SolidBrush(bg)) e.Graphics.FillRectangle(brush, e.Bounds);
             var textBounds = new Rectangle(e.Bounds.X + 9, e.Bounds.Y, e.Bounds.Width - 14, e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, textBounds, fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if ((e.State & DrawItemState.Focus) != 0) ControlPaint.DrawFocusRectangle(e.Graphics, e.Bounds, fg, bg);
@@ -290,40 +329,35 @@ namespace DiscordQuestLauncher
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var track = new Rectangle(0, 0, Width - 1, Height - 1);
             using (var path = SoftShape.Round(track, 6))
-            using (var brush = new SolidBrush(Color.FromArgb(232, 217, 190))) e.Graphics.FillPath(brush, path);
+            using (var brush = new SolidBrush(ThemePalette.Current.Input)) e.Graphics.FillPath(brush, path);
             double fraction = Maximum == Minimum ? 0 : (Value - Minimum) / (double)(Maximum - Minimum);
             var fill = new Rectangle(0, 0, (int)(track.Width * fraction), track.Height);
             if (fill.Width > 0) using (var path = SoftShape.Round(fill, 6))
-                using (var brush = new SolidBrush(Color.FromArgb(111, 138, 108))) e.Graphics.FillPath(brush, path);
+                using (var brush = new SolidBrush(ThemePalette.Current.Accent)) e.Graphics.FillPath(brush, path);
         }
     }
 
-    internal sealed class MainForm : Form
+    internal sealed partial class MainForm : Form
     {
-        private static readonly Color CreamPage = Color.FromArgb(248, 243, 233);
-        private static readonly Color CreamCard = Color.FromArgb(255, 253, 248);
-        private static readonly Color CreamHover = Color.FromArgb(245, 221, 168);
-        private static readonly Color CreamBorder = Color.FromArgb(229, 201, 143);
-        private static readonly Color Clay = Color.FromArgb(186, 143, 104);
-        private static readonly Color ClayHover = Color.FromArgb(124, 99, 74);
-        private static readonly Color Espresso = Color.FromArgb(46, 39, 33);
-        private static readonly Color MutedInk = Color.FromArgb(85, 72, 60);
-        private static readonly Color Sage = Color.FromArgb(79, 111, 82);
         private const string DetectableUrl = "https://discord.com/api/v9/applications/detectable";
         private readonly string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiscordQuestLauncherUI");
         private readonly string cachePath;
         private readonly string historyPath;
+        private readonly string themePath;
+        private ComboBox themeBox;
         private readonly string gamesDir;
         private readonly List<GameEntry> allGames = new List<GameEntry>();
         private readonly HashSet<string> history = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly List<QueueItem> queue = new List<QueueItem>();
+        private string[] startupGames;
         private readonly string[] commonGames = { "Marvel Rivals", "Delta Force", "Where Winds Meet", "ARC Raiders", "RuneScape", "Fallout 4", "HELLDIVERS 2", "Arknights: Endfield", "Resident Evil 2", "Umamusume: Pretty Derby" };
 
         private TextBox searchBox;
         private ComboBox viewBox;
         private ListBox gameList;
         private ComboBox executableBox;
-        private ListBox queueList;
+        private QueueListBox queueList;
+        private Label queueSummary;
         private NumericUpDown minutesBox;
         private Button addButton;
         private Button removeButton;
@@ -337,94 +371,78 @@ namespace DiscordQuestLauncher
         private Process activeProcess;
         private bool running;
 
-        public MainForm()
+        public MainForm(string[] startupGames)
         {
+            this.startupGames = startupGames;
             cachePath = Path.Combine(dataDir, "detectable.json");
             historyPath = Path.Combine(dataDir, "history.txt");
+            themePath = Path.Combine(dataDir, "theme.txt");
+            ThemePalette.Current = ThemePalette.ForName(ThemePalette.LoadName(themePath));
             gamesDir = Path.Combine(dataDir, "games");
             Directory.CreateDirectory(dataDir);
             Directory.CreateDirectory(gamesDir);
             BuildUi();
+            ApplyTheme();
             LoadHistory();
             Shown += delegate { LoadGames(false); };
             FormClosing += OnFormClosing;
         }
 
-        private void BuildUi()
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        protected override void OnHandleCreated(EventArgs e)
         {
-            Text = "quest launcher";
-            Icon = SystemIcons.Application;
-            MinimumSize = new Size(900, 610);
-            Size = new Size(1050, 680);
-            StartPosition = FormStartPosition.CenterScreen;
-            BackColor = CreamPage;
-            ForeColor = Espresso;
-            Font = new Font("Segoe UI", 9F);
-
-            var header = new Label { Text = "quest launcher", Font = new Font("Segoe UI Semibold", 20F), AutoSize = true, Location = new Point(18, 12), ForeColor = Espresso, BackColor = Color.Transparent };
-            var reminder = new Label { Text = "accept each quest first  •  keep Discord open  •  games run one at a time", AutoSize = true, ForeColor = MutedInk, Location = new Point(21, 54), BackColor = Color.Transparent };
-            Controls.Add(header);
-            Controls.Add(reminder);
-
-            var split = new SplitContainer { Location = new Point(18, 82), Size = new Size(998, 345), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, SplitterDistance = 485, SplitterWidth = 14, BackColor = CreamPage, BorderStyle = BorderStyle.None };
-            split.Panel1.BackColor = CreamCard;
-            split.Panel2.BackColor = CreamCard;
-            Controls.Add(split);
-
-            searchBox = new TextBox { Location = new Point(10, 11), Width = 290, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, BackColor = Color.White, ForeColor = Espresso, BorderStyle = BorderStyle.FixedSingle };
-            searchBox.TextChanged += delegate { ApplyFilter(); };
-            viewBox = new ComboBox { Location = new Point(308, 10), Width = 112, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Top | AnchorStyles.Right, BackColor = CreamCard, ForeColor = Espresso, FlatStyle = FlatStyle.Flat };
-            viewBox.Items.AddRange(new object[] { "All games", "Common", "Previously run" });
-            viewBox.SelectedIndex = 0;
-            viewBox.SelectedIndexChanged += delegate { ApplyFilter(); };
-            refreshButton = NewButton("refresh", new Point(426, 9), 50, false);
-            refreshButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            refreshButton.Click += delegate { LoadGames(true); };
-            gameList = NewListBox(new Point(10, 45), new Size(464, 226));
-            gameList.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            gameList.SelectedIndexChanged += OnGameSelected;
-            executableBox = new ComboBox { Location = new Point(10, 280), Width = 354, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, BackColor = CreamCard, ForeColor = Espresso, FlatStyle = FlatStyle.Flat };
-            addButton = NewButton("add to queue", new Point(372, 278), 102, true);
-            addButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            addButton.Click += AddSelectedGame;
-            var hint = new Label { Text = "choose the exact Discord executable before adding", AutoSize = true, ForeColor = MutedInk, Location = new Point(10, 316), Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
-            split.Panel1.Controls.AddRange(new Control[] { searchBox, viewBox, refreshButton, new SmoothScrollHost(gameList), executableBox, addButton, hint });
-
-            queueList = NewListBox(new Point(10, 11), new Size(483, 260));
-            queueList.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            removeButton = NewButton("remove", new Point(10, 278), 76, false);
-            removeButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            removeButton.Click += delegate { RemoveSelectedQueueItem(); };
-            var minutesLabel = new Label { Text = "Minutes each", AutoSize = true, Location = new Point(108, 284), Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
-            minutesBox = new NumericUpDown { Minimum = 15, Maximum = 120, Value = 17, Width = 55, Location = new Point(189, 280), Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
-            startButton = new WarmButton(Sage, Color.FromArgb(92, 126, 96)) { Text = "start queue", Location = new Point(306, 278), Width = 96, Height = 28, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 9F) };
-            startButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            startButton.Click += StartQueue;
-            stopButton = NewButton("stop", new Point(410, 278), 83, false);
-            stopButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            stopButton.Enabled = false;
-            stopButton.Click += delegate { if (cancellation != null) cancellation.Cancel(); };
-            var queueHint = new Label { Text = "your queue always runs sequentially", AutoSize = true, ForeColor = MutedInk, Location = new Point(10, 316), Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
-            split.Panel2.Controls.AddRange(new Control[] { new SmoothScrollHost(queueList), removeButton, minutesLabel, minutesBox, startButton, stopButton, queueHint });
-
-            statusLabel = new Label { Text = "Loading Discord game list...", AutoSize = false, Location = new Point(18, 442), Size = new Size(998, 24), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            statusLabel.ForeColor = Espresso;
-            progress = new WarmProgressBar { Location = new Point(18, 469), Size = new Size(998, 12), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Minimum = 0, Maximum = 1000 };
-            logBox = new TextBox { Location = new Point(18, 496), Size = new Size(998, 135), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = CreamCard, ForeColor = MutedInk, BorderStyle = BorderStyle.FixedSingle };
-            logBox.BorderStyle = BorderStyle.None;
-            Controls.AddRange(new Control[] { statusLabel, progress, new SmoothScrollHost(logBox) });
+            base.OnHandleCreated(e);
+            ApplyTitleBarTheme();
         }
 
-        private Button NewButton(string text, Point location, int width, bool primary)
+        private void ApplyTitleBarTheme()
         {
-            Color normal = primary ? Clay : CreamHover;
-            Color hover = primary ? ClayHover : CreamBorder;
-            return new WarmButton(normal, hover) { Text = text, Location = location, Width = width, Height = 28, ForeColor = primary ? Color.White : Espresso, Font = new Font("Segoe UI Semibold", 9F) };
+            if (!IsHandleCreated) return;
+            int dark = ThemePalette.Current.Name == "Light" ? 0 : 1;
+            try
+            {
+                if (DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int)) != 0)
+                    DwmSetWindowAttribute(Handle, 19, ref dark, sizeof(int));
+            }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+        }
+
+        private void ApplyTheme()
+        {
+            SuspendLayout();
+            ApplyControlTheme(this);
+            BackColor = ThemePalette.Current.Page;
+            progress.BackColor = BackColor;
+            ApplyTitleBarTheme();
+            ResumeLayout(true);
+            Invalidate(true);
+        }
+
+        private void ApplyControlTheme(Control control)
+        {
+            var theme = ThemePalette.Current;
+            control.BackColor = control is Form || control is SplitContainer ? theme.Page : theme.Surface;
+            control.ForeColor = theme.Text;
+            if (control is TextBox || control is ComboBox || control is NumericUpDown)
+                control.BackColor = theme.Input;
+            if (control is Label)
+            {
+                control.BackColor = Color.Transparent;
+                control.ForeColor = control == statusLabel ? theme.Text : theme.Muted;
+                if (control.Font.Size >= 18) control.ForeColor = theme.Text;
+            }
+            foreach (Control child in control.Controls) ApplyControlTheme(child);
+            var button = control as WarmButton;
+            if (button != null) button.ApplyTheme();
+            control.Invalidate();
         }
 
         private ListBox NewListBox(Point location, Size size)
         {
-            return new WarmListBox { Location = location, Size = size, BackColor = CreamCard, ForeColor = Espresso };
+            return new WarmListBox { Location = location, Size = size, BackColor = ThemePalette.Current.Surface, ForeColor = ThemePalette.Current.Text };
         }
 
         private async void LoadGames(bool forceRefresh)
@@ -456,6 +474,7 @@ namespace DiscordQuestLauncher
                 int runnable = allGames.Count(g => g.Executables.Count > 0);
                 statusLabel.Text = string.Format("Loaded {0:N0} games; {1:N0} have a Windows executable.", allGames.Count, runnable);
                 Log("Game list ready.");
+                LoadStartupQueue();
             }
             catch (Exception ex)
             {
@@ -573,6 +592,32 @@ namespace DiscordQuestLauncher
             RefreshQueue();
         }
 
+        private void LoadStartupQueue()
+        {
+            foreach (string name in startupGames)
+            {
+                var matches = allGames.Where(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matches.Count > 1)
+                    matches = matches.Where(g => g.Executables.Count > 0).ToList();
+                if (matches.Count != 1)
+                {
+                    Log("Could not queue an exact, unique match for: " + name);
+                    continue;
+                }
+                var game = matches[0];
+                var executable = game.Executables.OrderByDescending(e => ScoreExecutable(e, game.Name)).ThenBy(e => e.Name.Length).FirstOrDefault();
+                if (executable == null)
+                {
+                    Log("Cannot queue " + name + ": no registered Windows executable.");
+                    continue;
+                }
+                queue.Add(new QueueItem { Game = game, Executable = executable });
+                Log("Queued " + game.Name + " -> " + executable.Name);
+            }
+            startupGames = new string[0];
+            RefreshQueue();
+        }
+
         private void RemoveSelectedQueueItem()
         {
             int index = queueList.SelectedIndex;
@@ -581,10 +626,48 @@ namespace DiscordQuestLauncher
             RefreshQueue();
         }
 
+        private bool CanMoveQueueItem(int index)
+        {
+            return index >= 0 && index < queue.Count && (!running || queue[index].State == QuestState.Waiting);
+        }
+
+        private void MoveQueueItem(int from, int slot)
+        {
+            if (!CanMoveQueueItem(from) || slot < 0 || slot > queue.Count) return;
+            int target = slot > from ? slot - 1 : slot;
+            if (target == from) return;
+            // Never move a pending game across an active or completed game.
+            if (running && queue.Skip(Math.Min(from, target)).Take(Math.Abs(target - from) + 1).Any(x => x.State != QuestState.Waiting)) return;
+            var item = queue[from];
+            queue.RemoveAt(from);
+            queue.Insert(target, item);
+            RefreshQueue();
+            queueList.SelectedIndex = target;
+        }
+
+        private QueueItem NextQueuedItem()
+        {
+            return queue.FirstOrDefault(item => item.State == QuestState.Waiting);
+        }
+
         private void RefreshQueue()
         {
+            int selected = queueList.SelectedIndex;
+            int top = queueList.TopIndex;
+            queueList.BeginUpdate();
             queueList.Items.Clear();
-            foreach (var item in queue) queueList.Items.Add(item);
+            bool next = true;
+            foreach (var item in queue)
+            {
+                item.Duration = TimeSpan.FromMinutes((int)minutesBox.Value);
+                item.IsNext = item.State == QuestState.Waiting && next;
+                if (item.IsNext) next = false;
+                queueList.Items.Add(item);
+            }
+            if (selected >= 0 && selected < queue.Count) queueList.SelectedIndex = selected;
+            if (queue.Count > 0) queueList.TopIndex = Math.Min(top, queue.Count - 1);
+            queueList.EndUpdate();
+            queueSummary.Text = queue.Count == 0 ? "Queue · Add a game to begin" : "Queue · " + queue.Count + " games · " + (queue.Count * (int)minutesBox.Value) + " min";
         }
 
         private async void StartQueue(object sender, EventArgs e)
@@ -603,17 +686,29 @@ namespace DiscordQuestLauncher
                 Log("Preflight found another detected game: " + string.Join(", ", competingGames.ToArray()));
                 if (MessageBox.Show(this, message, "Another game is already running", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             }
+            foreach (var item in queue) { item.State = QuestState.Waiting; item.Elapsed = TimeSpan.Zero; }
+            RefreshQueue();
             running = true;
             cancellation = new CancellationTokenSource();
             ToggleRunningUi(true);
-            var batch = queue.ToList();
             int minutes = Decimal.ToInt32(minutesBox.Value);
             try
             {
-                foreach (var item in batch)
+                QueueItem item;
+                while ((item = NextQueuedItem()) != null)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
-                    await RunQuest(item, minutes, cancellation.Token);
+                    item.State = QuestState.Starting;
+                    RefreshQueue();
+                    queueList.TopIndex = queue.IndexOf(item);
+                    try
+                    {
+                        await RunQuest(item, minutes, cancellation.Token);
+                        item.State = QuestState.Completed;
+                    }
+                    catch (OperationCanceledException) { item.State = QuestState.Stopped; throw; }
+                    catch { item.State = QuestState.Failed; throw; }
+                    finally { RefreshQueue(); }
                     history.Add(item.Game.Id);
                     SaveHistory();
                 }
@@ -689,6 +784,7 @@ namespace DiscordQuestLauncher
                 {
                     Log("Discord activity log did not expose visibleGame; continuing because the process window is valid.");
                 }
+                item.State = QuestState.Running;
                 var duration = TimeSpan.FromMinutes(minutes);
                 while (DateTime.Now - started < duration)
                 {
@@ -699,7 +795,9 @@ namespace DiscordQuestLauncher
                         if (elapsed < 15) throw new InvalidOperationException(item.Game.Name + " exited after only " + elapsed.ToString("N1") + " minutes.");
                         break;
                     }
-                    TimeSpan remaining = duration - (DateTime.Now - started);
+                    item.Elapsed = DateTime.Now - started;
+                    queueList.Invalidate();
+                    TimeSpan remaining = duration - item.Elapsed;
                     statusLabel.Text = item.Game.Name + " — " + remaining.ToString(@"mm\:ss") + " remaining";
                     progress.Value = Math.Max(0, Math.Min(1000, (int)((DateTime.Now - started).TotalMilliseconds / duration.TotalMilliseconds * 1000)));
                     await DelayWithCancellation(1000, token);
